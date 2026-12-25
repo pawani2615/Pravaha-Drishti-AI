@@ -1,13 +1,17 @@
+import os
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import folium
+from folium.plugins import HeatMap
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
+
+IST = ZoneInfo("Asia/Kolkata")
 
 st.set_page_config(
     page_title="Pravaha-Drishti AI | Prayagraj ICCC",
@@ -22,6 +26,23 @@ st.markdown(
     .stApp {
         background: radial-gradient(circle at 85% 5%, #1E1B4B 0%, #090D16 48%, #04060B 100%);
         color: #F8FAFC;
+    }
+    [data-testid="stSidebar"] {
+        background-color: #0B1120 !important;
+        border-right: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    [data-testid="stSidebar"] * {
+        color: #F8FAFC !important;
+    }
+    [data-testid="stSidebar"] [data-baseweb="select"] > div,
+    [data-testid="stSidebar"] input {
+        background-color: #111827 !important;
+        color: #F8FAFC !important;
+        border-color: rgba(56, 189, 248, 0.35) !important;
+    }
+    textarea, input, [data-baseweb="input"] input {
+        color: #F8FAFC !important;
+        background-color: #0F172A !important;
     }
     .cmd-banner {
         background: linear-gradient(95deg, rgba(234,88,12,0.25), rgba(14,165,233,0.18), rgba(16,185,129,0.16));
@@ -51,6 +72,17 @@ st.markdown(
         border-radius: 999px;
         animation: pulse 1.3s infinite;
     }
+    .badge-sim {
+        display: inline-block;
+        margin-left: 8px;
+        background: rgba(56, 189, 248, 0.18);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #7DD3FC;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
     @keyframes pulse {
         0%, 100% { opacity: 1; }
         50% { opacity: 0.35; }
@@ -69,8 +101,11 @@ st.markdown(
         border: 1px solid rgba(56, 189, 248, 0.3);
         border-radius: 12px;
         padding: 12px;
-        position: relative;
-        overflow: hidden;
+        margin-bottom: 8px;
+    }
+    .cam-card.alert {
+        border-color: rgba(239, 68, 68, 0.85);
+        box-shadow: 0 0 18px rgba(239, 68, 68, 0.25);
     }
     .cam-top {
         display: flex;
@@ -83,7 +118,7 @@ st.markdown(
     .scanline {
         height: 3px;
         width: 100%;
-        background: linear-gradient(90deg, transparent, rgba(56,189,248,0.8), transparent);
+        background: linear-gradient(90deg, transparent, rgba(56,189,248,0.85), transparent);
         margin: 6px 0 8px 0;
     }
     .log-box {
@@ -119,6 +154,7 @@ st.markdown(
     """
     <div class="cmd-banner">
         <span class="badge-live">● LIVE ICCC FEED • PRAYAGRAJ KUMBH GRID</span>
+        <span class="badge-sim">Digital Twin + Sample/Uploaded Feed</span>
         <h1 class="cmd-title">Pravaha-Drishti AI — Prayagraj Command &amp; Digital Twin</h1>
         <div style="color:#CBD5E1; font-size:0.95rem;">
             Sangam Sector GIS • Multi-Drone Crowd Wall • Acoustic Panic Shield • Khoya-Paya AI
@@ -141,17 +177,19 @@ with st.sidebar:
         ],
     )
     map_mode = st.selectbox("GIS Layer", ["Satellite (Esri Imagery)", "Command Dark (CartoDB)"])
-    show_heatmap = st.checkbox("Show Density Heatmap Layer", value=True)
+    show_heatmap = st.checkbox("Show Crowd HeatMap Layer", value=True)
+    show_vectors = st.checkbox("Show Flow Vectors", value=True)
     live_stream = st.toggle("Auto-Tick Telemetry", value=False)
     refresh_sec = st.slider("Tick Interval (sec)", 2, 12, 4, disabled=not live_stream)
 
     st.divider()
     st.markdown("### Manual Barricade Overrides")
+    gate_options = ["OPEN", "REGULATED", "ACTIVE", "LOCKED", "STANDBY"]
     for gate_name, state in list(st.session_state.gates.items()):
         st.session_state.gates[gate_name] = st.selectbox(
             gate_name,
-            ["OPEN", "REGULATED", "ACTIVE", "LOCKED", "STANDBY"],
-            index=["OPEN", "REGULATED", "ACTIVE", "LOCKED", "STANDBY"].index(state),
+            gate_options,
+            index=gate_options.index(state),
             key=f"gate_{gate_name}",
         )
 
@@ -246,7 +284,6 @@ with tab_gis:
             attr=attr,
         )
 
-        # Sangam / Mela Sector Polygon
         folium.Polygon(
             locations=[
                 [25.4358, 81.8795],
@@ -262,25 +299,37 @@ with tab_gis:
             tooltip="Prayagraj Mela Sector 1-12 Perimeter",
         ).add_to(m)
 
+        heat_points = []
         for name, lat, lon in nodes:
             d = densities[name]
+            weight = max(1, int(d * 10))
+            for _ in range(weight):
+                heat_points.append(
+                    [
+                        lat + float(rng.normal(0, 0.0011)),
+                        lon + float(rng.normal(0, 0.0013)),
+                        min(1.0, d / 7.5),
+                    ]
+                )
+
             color = "#EF4444" if d >= 5.5 else ("#F59E0B" if d >= 3.8 else "#10B981")
-            if show_heatmap:
-                folium.Circle(
-                    location=[lat, lon],
-                    radius=170 + d * 25,
-                    color=color,
-                    weight=1.5,
-                    fill=True,
-                    fill_color=color,
-                    fill_opacity=0.38,
-                    popup=f"<b>{name}</b><br>Density: {d} p/m²<br>Flow: {flow_vel} m/s",
-                ).add_to(m)
             folium.Marker(
                 location=[lat, lon],
                 tooltip=f"{name}: {d} p/m²",
+                popup=f"<b>{name}</b><br>Density: {d} p/m²<br>Velocity: {flow_vel} m/s",
                 icon=folium.Icon(color="red" if d >= 5.5 else ("orange" if d >= 3.8 else "green"), icon="info-sign"),
             ).add_to(m)
+
+        if show_heatmap:
+            HeatMap(heat_points, radius=24, blur=18, min_opacity=0.35).add_to(m)
+
+        if show_vectors:
+            vectors = [
+                ([25.4310, 81.8965], [25.4265, 81.8915], "#38BDF8"),
+                ([25.4265, 81.8915], [25.4285, 81.8878], "#FACC15"),
+            ]
+            for start, end, vcol in vectors:
+                folium.PolyLine([start, end], color=vcol, weight=4, dash_array="8, 8", opacity=0.85).add_to(m)
 
         if surge_idx >= 45 or amb_active or st.session_state.gates["Sector-2 Green Corridor"] == "ACTIVE":
             folium.PolyLine(
@@ -297,15 +346,15 @@ with tab_gis:
             st_folium(m, width=780, height=460)
 
     with right:
-        st.markdown("#### ICCC Wireless & PA Dispatch")
-        now_str = datetime.now().strftime("%H:%M:%S")
+        st.markdown("#### ICCC Wireless & PA Dispatch (IST)")
+        now_str = datetime.now(IST).strftime("%H:%M:%S")
         st.markdown(
             f"""
             <div class="log-box">
-                [{now_str}] HOTSPOT: {hotspot}<br>
-                [{now_str}] BRIDGE-4: {st.session_state.gates["Pontoon Bridge 4 Entry"]}<br>
-                [{now_str}] CORRIDOR: {st.session_state.gates["Sector-2 Green Corridor"]}<br>
-                [{now_str}] VELOCITY: {flow_vel} m/s
+                [{now_str} IST] HOTSPOT: {hotspot}<br>
+                [{now_str} IST] BRIDGE-4: {st.session_state.gates["Pontoon Bridge 4 Entry"]}<br>
+                [{now_str} IST] CORRIDOR: {st.session_state.gates["Sector-2 Green Corridor"]}<br>
+                [{now_str} IST] VELOCITY: {flow_vel} m/s
             </div>
             """,
             unsafe_allow_html=True,
@@ -313,7 +362,7 @@ with tab_gis:
         st.write("")
         pa_msg = st.text_area("Hindi PA Broadcast", hindi_msg, height=110)
         if st.button("📢 Broadcast to 65 Ghat Towers", use_container_width=True):
-            st.session_state.logs.insert(0, {"time": now_str, "scenario": scenario, "surge": surge_idx, "msg": pa_msg})
+            st.session_state.logs.insert(0, {"time_ist": now_str, "scenario": scenario, "surge": surge_idx, "msg": pa_msg})
             st.toast("Broadcast logged for Prayagraj PA Grid.")
 
         if st.session_state.logs:
@@ -327,66 +376,111 @@ with tab_gis:
             )
 
 with tab_cams:
-    st.markdown("#### Multi-Angle Drone & Pole Camera Wall (Demo Upload Supported)")
-    demo_clip = st.file_uploader("Optional: Apni crowd video/photo upload karo (live demo ke liye)", type=["mp4", "jpg", "jpeg", "png"])
+    st.markdown("#### Multi-Angle Drone & Pole Camera Wall")
+    st.caption("Repo ke `assets/` folder mein sample `.mp4`/`.jpg` clips rakho ya neeche upload karke real crowd footage chalao.")
+    uploaded_feeds = st.file_uploader(
+        "Upload sample crowd videos or photos (up to 3 feeds)",
+        type=["mp4", "jpg", "jpeg", "png"],
+        accept_multiple_files=True,
+    )
+
+    asset_files = []
+    if os.path.isdir("assets"):
+        asset_files = [
+            os.path.join("assets", f)
+            for f in sorted(os.listdir("assets"))
+            if f.lower().endswith((".mp4", ".jpg", ".jpeg", ".png"))
+        ]
+
     cam_cols = st.columns(3)
     for idx, (name, lat, lon) in enumerate(nodes[:3]):
         d = densities[name]
-        tag = "CRITICAL" if d >= 5.5 else ("WATCH" if d >= 3.8 else "CLEAR")
+        is_alert = d >= 5.5
+        tag = "CRITICAL" if is_alert else ("WATCH" if d >= 3.8 else "CLEAR")
         with cam_cols[idx]:
             st.markdown(
                 f"""
-                <div class="cam-card">
+                <div class="cam-card {'alert' if is_alert else ''}">
                     <div class="cam-top"><span>CAM-PRY-0{idx+1} • {name}</span><span>{tag}</span></div>
                     <div class="scanline"></div>
-                    <div style="font-size:0.85rem; color:#CBD5E1;">
-                        Coords: {lat:.4f}, {lon:.4f}<br>
-                        Density: <b>{d} p/m²</b> • FPS: 29.8
+                    <div style="font-size:0.84rem; color:#CBD5E1;">
+                        {lat:.4f}, {lon:.4f} • <b>{d} p/m²</b> • 29.8 FPS
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            if demo_clip is not None and idx == 0:
-                if demo_clip.type.startswith("video"):
-                    st.video(demo_clip)
+            if uploaded_feeds and idx < len(uploaded_feeds):
+                f = uploaded_feeds[idx]
+                if f.type.startswith("video"):
+                    st.video(f, loop=True, autoplay=True, muted=True)
                 else:
-                    st.image(demo_clip, use_container_width=True)
+                    st.image(f, use_container_width=True)
+            elif idx < len(asset_files):
+                path = asset_files[idx]
+                if path.lower().endswith(".mp4"):
+                    st.video(path, loop=True, autoplay=True, muted=True)
+                else:
+                    st.image(path, use_container_width=True)
+            else:
+                st.info("No local clip yet — upload sample crowd video/photo above.")
 
 with tab_sim:
-    st.markdown("#### Spatial Crowd Flow & Bottleneck Twin")
-    n_pts = max(80, int(max_d * 70))
-    if "Pontoon Bridge 4" in scenario:
-        n_hot = int(n_pts * 0.7)
-        x = np.concatenate([rng.normal(65, 6, n_hot), rng.uniform(10, 95, n_pts - n_hot)])
-        y = np.concatenate([rng.normal(50, 5, n_hot), rng.uniform(10, 90, n_pts - n_hot)])
-        z = ["Chokepoint (Pontoon 4)"] * n_hot + ["Diverted (Akshaya Vat)"] * (n_pts - n_hot)
-    elif "Mauni Amavasya" in scenario:
-        n_hot = int(n_pts * 0.6)
-        x = np.concatenate([rng.normal(30, 12, n_hot), rng.uniform(10, 95, n_pts - n_hot)])
-        y = np.concatenate([rng.normal(40, 12, n_hot), rng.uniform(10, 90, n_pts - n_hot)])
-        z = ["Surge (Sangam Nose)"] * n_hot + ["Normal Flow"] * (n_pts - n_hot)
-    else:
-        x = rng.uniform(10, 95, n_pts)
-        y = rng.uniform(10, 90, n_pts)
-        z = ["Smooth Flow"] * n_pts
+    st.markdown("#### Animated Crowd Motion Trails & Chokepoint Twin")
+    frame_idx = st.slider("Simulation Frame", 0, 29, value=st.session_state.tick % 30)
+    n_groups = max(60, int(max_d * 45))
 
-    df_pts = pd.DataFrame({"X": x, "Y": y, "Zone": z})
-    fig = px.scatter(
-        df_pts,
-        x="X",
-        y="Y",
-        color="Zone",
-        color_discrete_map={
-            "Chokepoint (Pontoon 4)": "#EF4444",
-            "Surge (Sangam Nose)": "#F59E0B",
-            "Diverted (Akshaya Vat)": "#38BDF8",
-            "Normal Flow": "#10B981",
-            "Smooth Flow": "#10B981",
-        },
-        title=f"Overhead Crowd Distribution (~{n_pts * 150:,} Pilgrims)",
+    if "Pontoon Bridge 4" in scenario:
+        n_hot = int(n_groups * 0.65)
+        x0 = np.concatenate([rng.normal(65, 5, n_hot), rng.uniform(12, 92, n_groups - n_hot)])
+        y0 = np.concatenate([rng.normal(50, 4, n_hot), rng.uniform(12, 88, n_groups - n_hot)])
+        dx = np.concatenate([rng.normal(0.15, 0.25, n_hot), np.full(n_groups - n_hot, -1.35)])
+        dy = np.concatenate([rng.normal(0.0, 0.2, n_hot), np.full(n_groups - n_hot, 0.85)])
+    else:
+        x0 = rng.uniform(12, 92, n_groups)
+        y0 = rng.uniform(12, 88, n_groups)
+        dx = np.full(n_groups, 1.15 * flow_vel)
+        dy = rng.normal(0.0, 0.35, n_groups)
+
+    x_now = np.clip((x0 + dx * frame_idx) % 98 + 2, 2, 98)
+    y_now = np.clip((y0 + dy * frame_idx) % 94 + 3, 3, 97)
+    x_tail = x_now - dx * 2.2
+    y_tail = y_now - dy * 2.2
+
+    trail_x, trail_y = [], []
+    for xt, xh, yt, yh in zip(x_tail, x_now, y_tail, y_now):
+        trail_x.extend([xt, xh, None])
+        trail_y.extend([yt, yh, None])
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=trail_x,
+            y=trail_y,
+            mode="lines",
+            line=dict(color="rgba(56, 189, 248, 0.45)", width=1.6),
+            name="Flow Trails",
+        )
     )
-    fig.update_layout(template="plotly_dark", height=430)
+    fig.add_trace(
+        go.Scatter(
+            x=x_now,
+            y=y_now,
+            mode="markers",
+            marker=dict(
+                size=7,
+                color="#EF4444" if panic_detected else "#FACC15",
+                opacity=0.88,
+            ),
+            name="Pilgrim Groups",
+        )
+    )
+    fig.update_layout(
+        template="plotly_dark",
+        height=440,
+        xaxis=dict(title="East-West Sector Axis", range=[0, 100]),
+        yaxis=dict(title="North-South Ghat Axis", range=[0, 100]),
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 with tab_audio:
