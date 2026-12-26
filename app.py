@@ -384,13 +384,17 @@ with tab_cams:
         accept_multiple_files=True,
     )
 
-    asset_files = []
-    if os.path.isdir("assets"):
-        asset_files = [
-            os.path.join("assets", f)
-            for f in sorted(os.listdir("assets"))
-            if f.lower().endswith((".mp4", ".jpg", ".jpeg", ".png"))
-        ]
+   asset_files = []
+    for folder in ["assets", "."]:
+        if os.path.isdir(folder):
+            found = [
+                os.path.join(folder, f)
+                for f in sorted(os.listdir(folder))
+                if f.lower().endswith((".mp4", ".jpg", ".jpeg", ".png"))
+            ]
+            if found:
+                asset_files = found
+                break
 
     cam_cols = st.columns(3)
     for idx, (name, lat, lon) in enumerate(nodes[:3]):
