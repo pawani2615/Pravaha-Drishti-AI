@@ -384,7 +384,7 @@ with tab_cams:
         accept_multiple_files=True,
     )
 
-   asset_files = []
+    asset_files = []
     for folder in ["assets", "."]:
         if os.path.isdir(folder):
             found = [
@@ -395,7 +395,6 @@ with tab_cams:
             if found:
                 asset_files = found
                 break
-
     cam_cols = st.columns(3)
     for idx, (name, lat, lon) in enumerate(nodes[:3]):
         d = densities[name]
